@@ -9,7 +9,7 @@ from omegaconf import DictConfig, OmegaConf
 import pytorch_lightning as pl
 from pytorch_lightning import Trainer
 from pytorch_lightning.loggers import TensorBoardLogger
-from pytorch_lightning.utilities.seed import seed_everything
+from pytorch_lightning import seed_everything
 import torch.multiprocessing
 import seaborn as sns
 from pytorch_lightning.callbacks import ModelCheckpoint
@@ -96,6 +96,7 @@ class LitUnsupervisedSegmenter(pl.LightningModule):
             p.requires_grad = False
 
         self.automatic_optimization = False
+        self.validation_step_outputs = []
 
         if self.cfg.dataset_name.startswith("cityscapes"):
             self.label_cmap = create_cityscapes_colormap()
@@ -268,14 +269,17 @@ class LitUnsupervisedSegmenter(pl.LightningModule):
             cluster_preds = cluster_preds.argmax(1)
             self.cluster_metrics.update(cluster_preds, label)
 
-            return {
+            output = {
                 'img': img[:self.cfg.n_images].detach().cpu(),
                 'linear_preds': linear_preds[:self.cfg.n_images].detach().cpu(),
                 "cluster_preds": cluster_preds[:self.cfg.n_images].detach().cpu(),
                 "label": label[:self.cfg.n_images].detach().cpu()}
+            self.validation_step_outputs.append(output)
+            return output
 
-    def validation_epoch_end(self, outputs) -> None:
-        super().validation_epoch_end(outputs)
+    def on_validation_epoch_end(self) -> None:
+        super().on_validation_epoch_end()
+        outputs = self.validation_step_outputs
         with torch.no_grad():
             tb_metrics = {
                 **self.linear_metrics.compute(),
@@ -369,6 +373,7 @@ class LitUnsupervisedSegmenter(pl.LightningModule):
 
             self.linear_metrics.reset()
             self.cluster_metrics.reset()
+            self.validation_step_outputs.clear()
 
     def configure_optimizers(self):
         main_params = list(self.net.parameters())
@@ -467,13 +472,13 @@ def my_app(cfg: DictConfig) -> None:
     )
 
     if cfg.submitting_to_aml:
-        gpu_args = dict(gpus=1, val_check_interval=250)
+        gpu_args = dict(accelerator='gpu', devices=1, val_check_interval=250)
 
         if gpu_args["val_check_interval"] > len(train_loader):
             gpu_args.pop("val_check_interval")
 
     else:
-        gpu_args = dict(gpus=-1, accelerator='ddp', val_check_interval=cfg.val_freq)
+        gpu_args = dict(accelerator='gpu', devices=-1, strategy='ddp_find_unused_parameters_true', val_check_interval=cfg.val_freq)
         # gpu_args = dict(gpus=1, accelerator='ddp', val_check_interval=cfg.val_freq)
 
         if gpu_args["val_check_interval"] > len(train_loader) // 4:

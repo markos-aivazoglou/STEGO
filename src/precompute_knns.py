@@ -8,7 +8,7 @@ import torch.multiprocessing
 import torch.multiprocessing
 import torch.nn as nn
 from omegaconf import DictConfig, OmegaConf
-from pytorch_lightning.utilities.seed import seed_everything
+from pytorch_lightning import seed_everything
 from tqdm import tqdm
 
 
@@ -37,12 +37,9 @@ def my_app(cfg: DictConfig) -> None:
     print(cfg.output_root)
 
     image_sets = ["val", "train"]
-    dataset_names = ["cocostuff27", "cityscapes", "potsdam"]
-    crop_types = ["five", None]
-
-    # Uncomment these lines to run on custom datasets
-    #dataset_names = ["directory"]
-    #crop_types = [None]
+    # The dataset and crop type come from the config (upstream hardcodes them and asks to edit these lines for custom datasets).
+    dataset_names = [cfg.dataset_name]
+    crop_types = [cfg.crop_type]
 
     res = 224
     n_batches = 16
@@ -83,7 +80,7 @@ def my_app(cfg: DictConfig) -> None:
                     with torch.no_grad():
                         normed_feats = get_feats(par_model, loader)
                         all_nns = []
-                        step = normed_feats.shape[0] // n_batches
+                        step = max(1, normed_feats.shape[0] // n_batches)
                         print(normed_feats.shape)
                         for i in tqdm(range(0, normed_feats.shape[0], step)):
                             torch.cuda.empty_cache()
