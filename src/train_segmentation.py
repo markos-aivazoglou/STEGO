@@ -484,14 +484,17 @@ def my_app(cfg: DictConfig) -> None:
         if gpu_args["val_check_interval"] > len(train_loader) // 4:
             gpu_args.pop("val_check_interval")
 
+    # Lightning 2 counts every optimizer step of manual optimization in global_step, Lightning 1 counted batches.
+    # STEGO steps three optimizers per batch (net, linear probe, cluster probe): scale its batch counts.
+    optimizer_steps_per_batch = 3
     trainer = Trainer(
         log_every_n_steps=cfg.scalar_log_freq,
         logger=tb_logger,
-        max_steps=cfg.max_steps,
+        max_steps=cfg.max_steps * optimizer_steps_per_batch,
         callbacks=[
             ModelCheckpoint(
                 dirpath=join(checkpoint_dir, name),
-                every_n_train_steps=400,
+                every_n_train_steps=400 * optimizer_steps_per_batch,
                 save_top_k=2,
                 monitor="test/cluster/mIoU",
                 mode="max",
